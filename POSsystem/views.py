@@ -1,25 +1,28 @@
+import csv
 import hashlib
 import hmac
-import uuid
+import io
 import json
+import os
+import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 import midtransclient
 
-from django.db import transaction
-from django.db import IntegrityError
-from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
-from django.http import FileResponse, HttpResponse, JsonResponse
-from django.db.models.functions import TruncDate, TruncMonth, TruncWeek, TruncYear
-from django.shortcuts import get_object_or_404, redirect, render
-import csv
-from django.core.paginator import Paginator
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
+from django.core.management import call_command
+from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
+from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
+from django.db.models.functions import TruncDate, TruncMonth, TruncWeek, TruncYear
+from django.http import FileResponse, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from .decorators import group_required
 
 from django.utils import timezone
@@ -76,8 +79,24 @@ def dashboard_redirect(request):
 def backup_database(request):
     if not request.user.is_superuser:
         return HttpResponse('Forbidden', status=403)
-    database_path = settings.DATABASES['default']['NAME']
-    return FileResponse(open(database_path, 'rb'), as_attachment=True, filename='ecomora-backup.sqlite3')
+    db_conf = settings.DATABASES['default']
+    if db_conf.get('ENGINE') == 'django.db.backends.sqlite3':
+        database_path = str(db_conf['NAME'])
+        if os.path.isfile(database_path):
+            return FileResponse(open(database_path, 'rb'), as_attachment=True, filename='coreretail-backup.sqlite3')
+
+    buffer = io.StringIO()
+    call_command(
+        'dumpdata',
+        exclude=['contenttypes', 'auth.permission', 'sessions.session'],
+        natural_foreign=True,
+        natural_primary=True,
+        indent=2,
+        stdout=buffer,
+    )
+    response = HttpResponse(buffer.getvalue(), content_type='application/json; charset=utf-8')
+    response['Content-Disposition'] = 'attachment; filename="coreretail-backup.json"'
+    return response
 
 
 @login_required
@@ -86,7 +105,7 @@ def halaman_kasir(request):
     keranjang = request.session.get('keranjang', {})
     query = request.GET.get('barcode', '').strip()
     kategori_aktif = request.GET.get('kategori')
-    semua_kategori = Kategori.objects.all()
+    semua_kategori = cache.get_or_set('semua_kategori', lambda: list(Kategori.objects.all()), 300)
 
     if query:
         semua_produk = Produk.objects.filter(
@@ -528,6 +547,7 @@ def tambah_kategori(request):
         nama = request.POST.get('nama', '').strip()
         if nama:
             Kategori.objects.get_or_create(nama=nama)
+            cache.delete('semua_kategori')
         return redirect('tambah_produk_baru')
     return render(request, 'POSsystem/tambah_kategori.html')
 

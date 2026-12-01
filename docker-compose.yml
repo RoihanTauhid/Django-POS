@@ -1,0 +1,75 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: coreretail_web
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-django-insecure-coreretail-dev-secret-key-change-in-production}
+      - DEBUG=${DEBUG:-True}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1,0.0.0.0,web}
+      - DB_NAME=${DB_NAME:-coreretail_db}
+      - DB_USER=${DB_USER:-coreretail}
+      - DB_PASSWORD=${DB_PASSWORD:-coreretail}
+      - DB_HOST=db
+      - DB_PORT=5432
+      - REDIS_URL=redis://redis:6379/1
+      - MIDTRANS_SERVER_KEY=${MIDTRANS_SERVER_KEY:-}
+      - MIDTRANS_CLIENT_KEY=${MIDTRANS_CLIENT_KEY:-}
+      - MIDTRANS_IS_PRODUCTION=${MIDTRANS_IS_PRODUCTION:-False}
+    volumes:
+      - pos_media:/app/media
+      - pos_static:/app/staticfiles
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    container_name: coreretail_postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${DB_NAME:-coreretail_db}
+      - POSTGRES_USER=${DB_USER:-coreretail}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-coreretail}
+    ports:
+      # Port 5433 di host dipetakan ke 5432 container agar tidak bentrok dengan PostgreSQL lokal
+      - "5433:5432"
+    volumes:
+      - pos_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-coreretail} -d ${DB_NAME:-coreretail_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: coreretail_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      # Port 6380 di host dipetakan ke 6379 container untuk menghindari konflik port
+      - "6380:6379"
+    volumes:
+      - pos_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  pos_postgres_data:
+    driver: local
+  pos_media:
+    driver: local
+  pos_static:
+    driver: local
+  pos_redis_data:
+    driver: local

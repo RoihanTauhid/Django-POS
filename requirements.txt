@@ -1,0 +1,14 @@
+Django>=5.1.0,<6.2.0
+asgiref>=3.8.1
+sqlparse>=0.5.0
+pillow>=11.0.0
+midtransclient>=1.4.2
+python-dotenv>=1.0.0
+python-decouple>=3.8
+requests>=2.32.0
+redis>=5.0.0
+django-redis>=5.4.0
+gunicorn>=23.0.0
+whitenoise>=6.7.0
+psycopg[binary]>=3.2.0
+dj-database-url>=2.3.0

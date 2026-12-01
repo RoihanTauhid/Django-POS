@@ -1,0 +1,91 @@
+name: CoreRetail CI/CD Pipeline
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+
+jobs:
+  test:
+    name: Lint & Unit Tests (PostgreSQL + Redis)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: coreretail_test
+          POSTGRES_USER: coreretail
+          POSTGRES_PASSWORD: coreretail_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coreretail -d coreretail_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Django System Check
+        env:
+          DATABASE_URL: postgres://coreretail:coreretail_ci_password@localhost:5432/coreretail_test
+          REDIS_URL: redis://localhost:6379/1
+          SECRET_KEY: ci-secret-key-for-testing-purposes-only
+        run: |
+          python manage.py check
+
+      - name: Run Test Suite
+        env:
+          DATABASE_URL: postgres://coreretail:coreretail_ci_password@localhost:5432/coreretail_test
+          REDIS_URL: redis://localhost:6379/1
+          SECRET_KEY: ci-secret-key-for-testing-purposes-only
+          DEBUG: "False"
+        run: |
+          python manage.py test
+
+  docker-build:
+    name: Docker Build & Verification
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker Image (Verify No Errors)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          tags: coreretail-pos:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

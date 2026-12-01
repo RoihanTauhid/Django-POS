@@ -4,7 +4,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.conf import settings
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
@@ -14,6 +14,8 @@ from .models import DetailTransaksi, Kategori, Produk, Transaksi
 class PosFlowTests(TestCase):
 	def setUp(self):
 		self.user = User.objects.create_user(username='kasir', password='rahasia')
+		kasir_group, _ = Group.objects.get_or_create(name='Kasir')
+		self.user.groups.add(kasir_group)
 		self.client.login(username='kasir', password='rahasia')
 		self.produk = Produk.objects.create(
 			kategori=Kategori.objects.create(nama='Minuman'),
@@ -45,7 +47,8 @@ class PosFlowTests(TestCase):
 
 	def test_underpayment_does_not_create_transaction(self):
 		self.add_cart(2)
-		self.client.post(reverse('checkout'), {'uang_dibayar': '5000'})
+		response = self.client.post(reverse('checkout'), {'uang_dibayar': '5000'})
+		self.assertRedirects(response, reverse('halaman_kasir'))
 		self.assertEqual(Transaksi.objects.count(), 0)
 		self.produk.refresh_from_db()
 		self.assertEqual(self.produk.stok_gudang, 10)
@@ -53,12 +56,14 @@ class PosFlowTests(TestCase):
 	def test_login_required_for_cashier(self):
 		self.client.logout()
 		response = self.client.get(reverse('halaman_kasir'))
-		self.assertRedirects(response, '/login/?next=/')
+		self.assertRedirects(response, f"/login/?next={reverse('halaman_kasir')}")
 
 
 class PaymentGatewayTests(TestCase):
 	def setUp(self):
 		self.user = User.objects.create_user(username='kasir', password='rahasia')
+		kasir_group, _ = Group.objects.get_or_create(name='Kasir')
+		self.user.groups.add(kasir_group)
 		self.client.login(username='kasir', password='rahasia')
 		self.produk = Produk.objects.create(
 			kategori=Kategori.objects.create(nama='Minuman'),
@@ -172,3 +177,31 @@ class PaymentGatewayTests(TestCase):
 		self.assertEqual(transaksi.status, 'VOID')
 		self.produk.refresh_from_db()
 		self.assertEqual(self.produk.stok_gudang, 10)
+
+
+class CacheRedisTests(TestCase):
+	def test_cache_set_and_get(self):
+		from django.core.cache import cache
+		cache.set('pos_health_check', 'ok', 30)
+		self.assertEqual(cache.get('pos_health_check'), 'ok')
+		cache.delete('pos_health_check')
+		self.assertIsNone(cache.get('pos_health_check'))
+
+
+class BackupDatabaseTests(TestCase):
+	def setUp(self):
+		self.owner = User.objects.create_superuser(username='owner_backup', password='rahasia', email='o@example.com')
+		owner_group, _ = Group.objects.get_or_create(name='Owner')
+		self.owner.groups.add(owner_group)
+		self.client.login(username='owner_backup', password='rahasia')
+
+	def test_backup_database_returns_attachment(self):
+		response = self.client.get(reverse('backup_database'))
+		self.assertEqual(response.status_code, 200)
+		self.assertIn('attachment;', response['Content-Disposition'])
+
+
+class ProductionProxyAndAssetsTests(TestCase):
+	def test_proxy_ssl_header_configured(self):
+		self.assertEqual(settings.SECURE_PROXY_SSL_HEADER, ('HTTP_X_FORWARDED_PROTO', 'https'))
+		self.assertIn('whitenoise.middleware.WhiteNoiseMiddleware', settings.MIDDLEWARE)
