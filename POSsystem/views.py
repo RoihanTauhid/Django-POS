@@ -415,6 +415,9 @@ def midtrans_notification(request):
     if not hmac.compare_digest(signature_expected, str(notif.get('signature_key', ''))):
         return HttpResponse('Signature tidak valid', status=403)
 
+    if order_id.startswith('payment_notif_test_'):
+        return HttpResponse('OK')
+
     transaksi = Transaksi.objects.filter(kode_transaksi=order_id).first()
     if not transaksi:
         return HttpResponse('Transaksi tidak ditemukan', status=404)

@@ -113,6 +113,22 @@ class PaymentGatewayTests(TestCase):
 		transaksi.refresh_from_db()
 		self.assertEqual(transaksi.status, 'PENDING')
 
+	def test_webhook_test_notification_mengembalikan_200(self):
+		order_id = 'payment_notif_test_001'
+		status_code = '200'
+		gross_amount = '10000.00'
+		payload = {
+			'order_id': order_id,
+			'status_code': status_code,
+			'gross_amount': gross_amount,
+			'transaction_status': 'settlement',
+			'signature_key': hashlib.sha512(
+				f"{order_id}{status_code}{gross_amount}{settings.MIDTRANS_SERVER_KEY}".encode()
+			).hexdigest(),
+		}
+		response = self.kirim_notifikasi(payload)
+		self.assertEqual(response.status_code, 200)
+
 	def test_webhook_settlement_menyelesaikan_transaksi(self):
 		transaksi = self.buat_transaksi_pending()
 		response = self.kirim_notifikasi(self.payload_notifikasi(transaksi, 'settlement'))
