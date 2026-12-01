@@ -221,3 +221,10 @@ class ProductionProxyAndAssetsTests(TestCase):
 	def test_proxy_ssl_header_configured(self):
 		self.assertEqual(settings.SECURE_PROXY_SSL_HEADER, ('HTTP_X_FORWARDED_PROTO', 'https'))
 		self.assertIn('whitenoise.middleware.WhiteNoiseMiddleware', settings.MIDDLEWARE)
+
+	def test_favicon_links_and_redirect(self):
+		login_resp = self.client.get(reverse('login'))
+		self.assertContains(login_resp, 'POSsystem/images/favicon.ico')
+		self.assertContains(login_resp, 'POSsystem/images/favicon-32x32.png')
+		ico_resp = self.client.get('/favicon.ico')
+		self.assertEqual(ico_resp.status_code, 301)
